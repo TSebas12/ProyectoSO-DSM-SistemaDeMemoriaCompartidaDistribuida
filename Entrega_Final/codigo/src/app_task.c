@@ -141,7 +141,9 @@ int dsm_app_task_run(dsm_runtime_t *rt, const dsm_app_opts_t *opts)
         }
 
         /* Verificar total. */
-        if (fabs(parallel - sequential) > 1e-6) {
+        double diff = fabs(parallel - sequential);
+        double tol = 1e-6 + 1e-9 * fmax(fabs(parallel), fabs(sequential));
+        if (diff > tol || !isfinite(parallel) || !isfinite(sequential)) {
             ok = 0;
         }
 
@@ -154,8 +156,8 @@ int dsm_app_task_run(dsm_runtime_t *rt, const dsm_app_opts_t *opts)
                              ? (double)max_time / (double)min_time
                              : 0.0;
 
-            printf("\nnodo 0 (coordinador): total paralelo=%.6f, total secuencial=%.6f, %s\n",
-                   parallel, sequential, ok ? "OK" : "FALLO");
+            printf("\nnodo 0 (coordinador): total paralelo=%.6f, total secuencial=%.6f, diff=%.6e, tol=%.6e, %s\n",
+                   parallel, sequential, diff, tol, ok ? "OK" : "FALLO");
             printf("  speedup=%.2fx, balance=%.2f, overhead_seq=%llu us\n",
                    speedup, balance, (unsigned long long)(tseq1 - tseq0));
         }
@@ -169,8 +171,5 @@ int dsm_app_task_run(dsm_runtime_t *rt, const dsm_app_opts_t *opts)
                (unsigned long long)(start + count), (unsigned long long)(t1 - t0));
     }
 
-    if (dsm_barrier(rt, rt->cfg.barrier_timeout_ms) != DSM_OK) {
-        fprintf(stderr, "nodo %u: task: fallo la barrera final (timeout %u ms)\n", rank, rt->cfg.barrier_timeout_ms);
-    }
     return 0;
 }

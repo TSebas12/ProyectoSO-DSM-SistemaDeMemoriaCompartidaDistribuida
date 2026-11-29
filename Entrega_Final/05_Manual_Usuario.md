@@ -4,7 +4,7 @@
 **Curso:** IC-6600 Principios de Sistemas Operativos
 **Entregable:** Entrega Final — Demo en vivo
 **Interfaz principal:** `./dsm.sh` (menú interactivo). Alternativa para WSL/loopback: `lab.sh`.
-**Versión:** 1.0 (20 de noviembre de 2026)
+**Versión:** 1.1 (28 de noviembre de 2026)
 
 ---
 
@@ -31,7 +31,7 @@ curl --version | head -1
 
 ```bash
 git clone https://github.com/TSebas12/ProyectoSO-DSM-SistemaDeMemoriaCompartidaDistribuida.git
-cd ProyectoSO-DSM-SistemaDeMemoriaCompartidaDistribuida/Entregable_3/prototipo2
+cd ProyectoSO-DSM-SistemaDeMemoriaCompartidaDistribuida/Entrega_Final/codigo
 chmod +x dsm.sh lab.sh build.sh
 ```
 
@@ -77,7 +77,6 @@ Tablas de nodos:
 - `config/nodes.conf`: 4 nodos (loopback).
 - `config/nodes_2.conf`: 2 nodos (estable para `demo`, `file`, `counter`, `bench`, `evict`).
 - `config/nodes_3.conf`: 3 nodos.
-- `config/nodes_4.conf`: 4 nodos.
 
 La barrera de cada aplicación cuenta los nodos declarados en el archivo que se pasa con `--nodes`.
 
@@ -87,17 +86,17 @@ La barrera de cada aplicación cuenta los nodos declarados en el archivo que se 
 
 ### 5.1 Configurar IPs y topología (opción 1)
 
-En **todas las PCs**, con los mismos valores. Ejemplo para 4 PCs (usar las IP reales del laboratorio; las de la tabla son de ejemplo, RFC 5737):
+En **todas las PCs**, con los mismos valores. Ejemplo para 2 PCs (usar las IP reales del laboratorio; las de la tabla son de ejemplo, RFC 5737):
 
 ```
-Topología: 4
-IP de la máquina A (home, nodo 0): 192.0.2.10
-IP de la máquina B (cliente, nodo 1): 192.0.2.11
-IP de la máquina C (cliente, nodo 2): 192.0.2.12
-IP de la máquina D (cliente, nodo 3): 192.0.2.13
+Topología: 2
+IP de la máquina A (home, nodo 0): <IP_PC1>
+IP de la máquina B (cliente, nodo 1): <IP_PC2>
 ```
 
-Esto regenera `config/nodes_2.conf`, `nodes_3.conf`, `nodes_4.conf` y actualiza el `seed_host` de los nodos 1–3 al IP de A.
+**Referencia histórica:** En la campaña de validación del 28 de noviembre de 2026 se utilizaron las IPs reales `192.168.18.218` (PC1, nodo 0, home) y `192.168.18.232` (PC2, nodo 1, cliente).
+
+Esto regenera `config/nodes_2.conf`, `nodes_3.conf` y actualiza el `seed_host` de los nodos 1–3 al IP de A.
 
 ### 5.2 Elegir rol (opción 2)
 
@@ -120,7 +119,7 @@ La barrera de cada aplicación espera como máximo 60 s (la demo usa 120 s). Si 
 
 ### 5.5 Consultar estado (opción 6)
 
-Ejecuta en el nodo local: `nodes`, `stats`, `pages` (primeras 15) y `objects`. Si se configuraron IPs, también consulta el directorio global en el home (`./dsmctl --host IP_A --port 27301 dir`).
+Ejecuta en el nodo local: `nodes`, `stats`, `pages` (primeras 15) y `objects`. Si se configuraron IPs, también consulta el directorio global en el home (`./dsmctl --host <IP_PC1> --port 27301 dir`).
 
 ### 5.6 Ver logs (opción 7)
 
@@ -157,8 +156,8 @@ Ejecuta `./dsmctl --config ... config` y muestra la **huella de configuración**
 Consultar un nodo remoto:
 
 ```bash
-./dsmctl --host 192.0.2.10 --port 27301 nodes
-./dsmctl --host 192.0.2.10 --port 27301 config
+./dsmctl --host <IP_PC1> --port 27301 nodes
+./dsmctl --host <IP_PC1> --port 27301 config
 ```
 
 ---
@@ -168,8 +167,8 @@ Consultar un nodo remoto:
 Cada nodo expone un panel HTTP de solo lectura en `web_port` (A: 27303, B: 27307, C: 27311, D: 27315):
 
 ```bash
-curl -s http://192.0.2.10:27303/            # HTML
-curl -s http://192.0.2.10:27303/stats.json  # JSON
+curl -s http://<IP_PC1>:27303/            # HTML
+curl -s http://<IP_PC1>:27303/stats.json  # JSON
 ```
 
 También se puede abrir en un navegador. El panel muestra estadísticas y contadores del nodo.
@@ -281,6 +280,45 @@ nodo 0: evict: expulsiones=100 sucias=46 swap=409600 bytes residentes=32 libres=
 
 **Qué demuestra:** texto libre entre nodos, coherencia MSI con seqlock, 2/3/4 PCs.
 
+### 8.8 `task` (2 nodos) — Extra 1
+
+**Comando:** `./dsm.sh` → opción 5 → `task` → size (1000000 por defecto).
+
+**Salida esperada (nodo 0, coordinador):**
+```
+nodo 0 (coordinador): tarea preparada, N=1000000 elementos
+nodo 0 (trabajador): 500000 items, parcial=16641675.000001, tiempo=23034 us
+nodo 1 (trabajador): 500000 items, parcial=16641675.000001, tiempo=8452997 us
+
+nodo 0 (coordinador): total paralelo=33283350.000003, total secuencial=33283349.999993, diff=9.95e-06, tol=3.33e-02, OK
+  speedup=0.01x, balance=366.98, overhead_seq=42824 us
+```
+
+**Nodo 1:** `task: porcion 500000..1000000 completada (8452997 us)`.
+
+**Estado:** **IMPLEMENTADO Y VALIDADO** (28 nov 2026). Extra 1 — Ejecución distribuida de procesos.
+
+**Correcciones aplicadas (28 nov 2026):**
+- **Tolerancia numérica:** se reemplazó la tolerancia absoluta fija `1e-6` por una tolerancia combinada absoluta + relativa:
+  ```c
+  double diff = fabs(parallel - sequential);
+  double tol = 1e-6 + 1e-9 * fmax(fabs(parallel), fabs(sequential));
+  if (diff > tol || !isfinite(parallel) || !isfinite(sequential)) {
+      ok = 0;
+  }
+  ```
+  Para sumas ~33M, `tol ≈ 0.033`, cubriendo el error de redondeo IEEE 754 (~1e-5).
+- **Barrera final:** eliminada tras análisis. La barrera 2 ya garantiza la publicación de parciales; la barrera final causaba deadlock bajo presión de memoria (PC2 esperaba 180s mientras PC1 saturaba thread pool con page faults en la verificación secuencial). Otras apps no tienen barrera final tras verificación.
+
+**Validación en 2 nodos físicos (28 nov 2026):**
+- Task 10s: `diff=9.95e-06 < tol=3.33e-02` → OK, exit 0 ambos nodos, sin timeout.
+- Task 30s: mismo resultado, exit 0 ambos nodos.
+- Regresión completa: Demo, Counter, Matrices, File, Bench, Evict, Chat → todas APROBADAS.
+
+**Limitación de rendimiento conocida:** El working set de Task con 1M elementos (~8 MB) supera la memoria DSM de 1 MB/nodo, causando thrashing (speedup ~0.01x, balance ~360-470x). La aplicación **completa y valida correctamente**, pero el rendimiento bajo presión de memoria es una limitación del diseño (memoria DSM < working set).
+
+**Qué demuestra:** ejecución distribuida de una tarea (suma de cuadrados), coordinación por barreras, verificación numérica con tolerancia IEEE 754, métricas de speedup y balance de carga.
+
 ---
 
 ## 9. Datos reales (no solo predefinidos)
@@ -292,6 +330,7 @@ El sistema soporta datos arbitrarios:
 - **`matrices --size N`**: cualquier N (probado 64 y 192).
 - **`counter --iters N --threads M`**: cualquier N y M (dentro de límites).
 - **`evict --pages P --frames F`**: cualquier P y F.
+- **`task --size N`**: cualquier N (por defecto 1 000 000).
 
 **Ejemplo con archivo real:**
 
@@ -347,7 +386,27 @@ El sistema soporta datos arbitrarios:
 
 ---
 
-## 12. Solución de problemas
+## 12. Limitaciones conocidas
+
+El sistema tiene las siguientes limitaciones documentadas:
+
+1. **Home único (nodo 0):** si el home cae, el clúster deja de servir páginas nuevas. No hay elección de home ni replicación de directorio.
+2. **Fail-stop estricto:** un timeout de red mata el hilo usuario. No hay reintento transparente ni migración de página.
+3. **Swap solo en home:** los clientes no tienen respaldo local.
+4. **Backlog de aceptación fijo (128):** bajo ráfaga extrema puede rechazar conexiones transitoriamente.
+5. **Panel web sin autenticación:** solo lectura, sin TLS.
+6. **Sin compresión ni agrupación:** un RPC por página.
+7. **Tamaño de ventana fijo (256 MB):** no redimensionable en caliente.
+8. **Máximo 16 nodos:** `DSM_MAX_NODES=16` hardcodeado.
+9. **`evict` de 4 nodos con 512 páginas:** no reproducible al 100 %; la configuración estable es 2 nodos con 64 páginas y 32 marcos.
+10. **`counter` con contención alta:** con 2000 iteraciones × 4 hilos se observaba pérdida de incrementos por la cesión de propiedad del home (escrituras del home en la ventana de cesión no se propagaban al nuevo dueño). Mitigación implementada: `app_counter` usa una página por nodo (ranuras separadas por página de 4 KB), eliminando la contención entre nodos. El caso de escrituras concurrentes del home durante la cesión sigue documentado como limitación del núcleo. Con `100×2` el resultado es determinista.
+11. **Panel web:** implementado, pendiente de verificación en un entorno con cliente HTTP (Alpine no incluye `curl`).
+12. **`task` (Extra 1) — Rendimiento bajo presión de memoria:** El working set de 1M elementos (~8 MB) supera la memoria DSM de 1 MB/nodo (256 marcos × 4 KB), causando thrashing masivo. La aplicación **completa y valida correctamente** (tolerancia numérica corregida, barrera final eliminada), pero el rendimiento degrada severamente (speedup ~0.01x, balance ~360-470x). Es una limitación del diseño: memoria DSM (1 MB) < working set de la aplicación (~8 MB).
+13. **Tolerancia a fallos de nodo:** no implementada (Extra 2 no realizado). Si un nodo cae, el sistema se bloquea hasta timeout de barrera (180s). No hay failover ni replicación.
+
+---
+
+## 13. Solución de problemas
 
 | Síntoma | Causa probable | Solución |
 |---|---|---|
@@ -360,11 +419,57 @@ El sistema soporta datos arbitrarios:
 | `no se pudo abrir <archivo>` (file) | Ruta incorrecta | Verificar la ruta; usar ruta absoluta. |
 | Web no responde | `web_enabled=0` o firewall | Verificar `web_enabled=1` y abrir `web_port`. |
 | `matrices: FALLO` | Incoherencia de datos | Repetir la prueba; revisar red. |
-| Salida con `\\n` literal | Bug de formato en el código | Ya corregido en la versión final. |
+| Salida con `\n` literal | Bug de formato en el código | Ya corregido en la versión final. |
 
 ---
 
-## 13. Evidencia para la demo
+## 14. Aplicaciones disponibles y estado
+
+| Aplicación | Estado | Validada en campaña física |
+|---|---|---|
+| `demo` | Implementada | ✅ Sí |
+| `matrices` | Implementada | ✅ Sí |
+| `file` | Implementada | ✅ Sí |
+| `counter` | Implementada | ✅ Sí |
+| `bench` | Implementada | ✅ Sí |
+| `evict` | Implementada | ✅ Sí |
+| `chat` | Implementada | ✅ Sí |
+| `task` | Implementada y validada | ✅ Sí (Extra 1) |
+| `stress` | Implementada en código | ❌ No validada en campaña física |
+
+**Nota:** `stress` existe en el código (`--app stress`) pero **no se ejecutó en la campaña física** y no debe presentarse como una aplicación validada en la demo.
+
+---
+
+## 15. Extra 1 y Extra 2
+
+| Extra | Descripción | Estado |
+|---|---|---|
+| **Extra 1** | Ejecución distribuida de procesos (Task) | **IMPLEMENTADO Y VALIDADO** (28 nov 2026) |
+| **Extra 2** | Tolerancia a fallos y redundancia | **NO IMPLEMENTADO** (diseño documentado, no implementado) |
+
+**Extra 2** no está implementado. Una tolerancia a fallos mal implementada puede ser peor que no tenerla. El diseño se documenta en la sección 17.3 del informe técnico.
+
+---
+
+## 16. Solución de problemas
+
+| Síntoma | Causa probable | Solución |
+|---|---|---|
+| `el puerto 27300 ya está ocupado` | Nodo anterior no se cerró | Opción 8 (detener) u opción 10 (forzar). |
+| `fallo la barrera '<etapa>'` | El otro nodo arrancó tarde o no arrancó | Arrancar A primero y B/C/D dentro de 2 minutos. |
+| `no se pudo leer la configuración` | Archivo inexistente o mal formado | Usar `./dsm.sh` opción 1 para regenerar. |
+| `configuracion invalida` | Parámetros fuera de rango | Revisar `page_size`, `node_memory`, puertos. |
+| `DSM_ERR_CONFIG_MISMATCH` | Configuraciones distintas entre PCs | Comparar huellas con `dsmctl config`; unificar. |
+| `DSM_ERR_PEER_DOWN` | Nodo caído o firewall | Verificar IP, puertos abiertos, `./dsm.sh` opción 9. |
+| `no se pudo abrir <archivo>` (file) | Ruta incorrecta | Verificar la ruta; usar ruta absoluta. |
+| Web no responde | `web_enabled=0` o firewall | Verificar `web_enabled=1` y abrir `web_port`. |
+| `matrices: FALLO` | Incoherencia de datos | Repetir la prueba; revisar red. |
+| Salida con `\n` literal | Bug de formato en el código | Ya corregido en la versión final. |
+
+---
+
+## 17. Evidencia para la demo
 
 Capturas y logs recomendados:
 
@@ -373,45 +478,42 @@ Capturas y logs recomendados:
 3. Arranque de 2/3/4 nodos (`nodo X: listo`).
 4. `dsmctl nodes` mostrando N nodos.
 5. `dsmctl stats` y `dsmctl pages`.
-6. `dsmctl config` (huella) en dos PCs.
-7. Salida de `demo`, `matrices`, `file`, `counter`, `bench`, `evict`, `chat`.
-8. Panel web (`/` y `/stats.json`).
-9. `git log --graph --oneline` con commits de ambos.
-10. `git shortlog -sn`.
+5. `dsmctl config` (huella) en dos PCs.
+6. Salida de `demo`, `matrices`, `file`, `counter`, `bench`, `evict`, `chat`, `task`.
+7. Panel web (`/` y `/stats.json`).
+6. `git log --graph --oneline` con commits de ambos.
+7. `git shortlog -sn`.
 
 **Convención de nombres:** `EF-2PC-matrices-A.log`, `EF-4PC-chat-B.log`, `EF-4PC-web-A.png`.
 
 ---
 
-## 14. Espacio para el compañero (Parte B — Daniel)
+## 18. Colaboración y autoría
 
-> Esta sección se completa con el trabajo de Daniel Monterrosa.
+Este proyecto fue desarrollado por:
 
-### 14.1 Lo que le corresponde (según `PLAN_TRABAJO.md`)
+- **Sebastián Agüero Brenes** (Parte A): Núcleo DSM, coherencia, configuración multi-nodo, informe técnico, integración/PDF, demo técnica.
+- **José Daniel Monterrosa Quirós** (Parte B): App `chat`, correcciones de apps, `dsm.sh` multi-nodo, pruebas de laboratorio, evidencia, manual, demo operativa.
 
-- **B1** App `chat` (texto libre).
-- **B2** Correcciones de apps (`\n`, counter layout, file con datos reales) y `dsm.sh` multi-nodo (3/4 PCs, roles C/D).
-- **B3** Pruebas en 2, 3 y 4 PCs, evidencia, métricas.
-- **B4** Informe §4, §5, §14, §15, §16, §18, §20, §21 + manual final.
+Ambos integrantes participan en revisión cruzada, ensayos, defensa individual y cierre.
+
+### 18.1 Trabajo realizado por Daniel Monterrosa (Parte B)
+
+- **B1** App `chat` (texto libre interactivo con seqlock y checksum).
+- **B2** Correcciones de apps (`\n` literal, counter layout página por nodo, file con datos reales) y `dsm.sh` multi-nodo (3/4 PCs, roles C/D).
+- **B3** Pruebas en 2, 3 y 4 PCs (loopback), evidencia, métricas.
+- **B4** Informe técnico §4, §5, §14, §15, §16, §18, §20, §21 + manual final.
 - **B5** Demo operativa y defensa.
 
-### 14.2 Secciones del manual a completar por Daniel
-
-- [ ] §8.7 `chat`: capturas y guion detallado.
-- [ ] §5.4: procedimiento exacto para 3 y 4 PCs (orden, tiempos).
-- [ ] §12: soluciones a problemas encontrados en el laboratorio.
-- [ ] §13: lista final de capturas con nombres.
-
-### 14.3 Notas del compañero
-
-_(Daniel: agregá aquí tus observaciones, cambios de último momento o decisiones.)_
+> **Nota:** Las tareas pendientes del plan original se completaron durante la fase de estabilización y validación final. Esta sección reconoce la contribución académica de ambos integrantes según `PLAN_TRABAJO.md`.
 
 ---
 
-## 15. Resumen rápido para la demo (cheat sheet)
+## 19. Resumen rápido para la demo (cheat sheet)
 
 ```bash
 # En cada PC (una vez)
+cd ProyectoSO-DSM-SistemaDeMemoriaCompartidaDistribuida/Entrega_Final/codigo
 ./dsm.sh   # 1) IPs  2) rol  3) compilar
 
 # Arrancar (A primero, luego B/C/D, < 2 min)
@@ -423,7 +525,7 @@ _(Daniel: agregá aquí tus observaciones, cambios de último momento o decision
 ./dsmctl --config config/node0.conf config
 
 # Web
-curl -s http://IP:27303/stats.json
+curl -s http://<IP_PC1>:27303/stats.json
 
 # Detener
 ./dsm.sh   # 8) detener   (o 10) forzar

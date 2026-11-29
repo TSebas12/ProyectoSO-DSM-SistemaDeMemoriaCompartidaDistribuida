@@ -30,9 +30,20 @@ Estrategia:
 
 **Riesgos:** complejidad adicional, necesidad de un planificador, sincronización de tareas, manejo de fallos de trabajadores.
 
-**Estado:** IMPLEMENTADO. Se agrego la aplicacion `task` (Extra 1) que ejecuta una tarea distribuida: el coordinador (nodo 0) prepara un arreglo compartido, cada nodo procesa su porcion en paralelo y publica su resultado parcial en DSM; el coordinador recolecta, verifica contra una referencia secuencial y reporta speedup y balance de carga. Se ejecuta con `--app task --size N`. Metricas impresas: speedup, balance, tiempo secuencial vs paralelo.
+**Estado:** **IMPLEMENTADO Y VALIDADO** (28 nov 2026). Se implementó la aplicación `task` (Extra 1) que ejecuta una tarea distribuida: el coordinador (nodo 0) prepara un arreglo compartido, cada nodo procesa su porción en paralelo y publica su resultado parcial en DSM; el coordinador recolecta, verifica contra una referencia secuencial y reporta speedup y balance de carga. Se ejecuta con `--app task --size N`. Métricas impresas: speedup, balance, tiempo secuencial vs paralelo.
 
-**Estado previo (diseño):** implementacion opcional, time-boxed, sujeta al gate del miercoles 25 de noviembre.ón opcional, time-boxed, sujeta al gate del miércoles 25 de noviembre. Si no se completa, se documenta el diseño y el motivo.
+**Correcciones aplicadas (28 nov 2026):**
+- **Tolerancia numérica**: se reemplazó la tolerancia absoluta fija `1e-6` por una tolerancia combinada absoluta + relativa: `tol = 1e-6 + 1e-9 * max(|parallel|, |sequential|)`, con validación `isfinite()`. Para sumas ~33M, `tol ≈ 0.033`, cubriendo el error de redondeo IEEE 754 (~1e-5).
+- **Barrera final**: eliminada tras análisis. La barrera 2 ya garantiza la publicación de parciales; la barrera final causaba deadlock bajo presión de memoria (PC2 esperaba 180s mientras PC1 saturaba thread pool con page faults en la verificación secuencial). Otras apps no tienen barrera final tras verificación.
+
+**Validación en 2 nodos físicos (28 nov 2026, PC1: 192.168.18.218, PC2: 192.168.18.232):**
+- Task 10s: `diff=9.95e-06 < tol=3.33e-02` → OK, exit 0 ambos nodos, sin timeout.
+- Task 30s: mismo resultado, exit 0 ambos nodos.
+- Regresión completa: Demo, Counter, Matrices, File, Bench, Evict, Chat → todas APROBADAS.
+
+**Limitación de rendimiento conocida:** El working set de Task con 1M elementos (~8 MB) supera la memoria DSM de 1 MB/nodo, causando thrashing (speedup ~0.01x, balance ~360-470x). La aplicación **completa y valida correctamente**, pero el rendimiento bajo presión de memoria es una limitación del diseño (memoria DSM < working set).
+
+**Estado previo (diseño):** implementación opcional, time-boxed, sujeta al gate del miércoles 25 de noviembre. Si no se completaba, se documentaba el diseño y el motivo.
 
 ## 17.3 Extra 2 — Tolerancia a fallos y redundancia (10 %)
 

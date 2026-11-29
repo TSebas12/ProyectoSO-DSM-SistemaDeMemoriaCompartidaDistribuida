@@ -33,6 +33,7 @@ Los datos provienen de corridas ejecutadas y registradas (no son estimaciones):
 
 - **E3 — 4 procesos en WSL2 (loopback):** `demo`, `matrices 64/192`, `file 1 MB`, `counter 100×2`, `bench 64 páginas`, `evict 64p/32f`; todos con 0 errores y 0 timeouts (salvo los casos documentados en §11 del E3).
 - **E3 — 2 PCs del laboratorio (19 nov 2026):** las seis aplicaciones ejecutadas sobre A y B con `nodes_2.conf`; `matrices` verifica `OK (0 discrepancias)`; `file` checksum `0xc2dc9dc5`; `counter` suma 400; `evict` 100/46 expulsiones y 409 600 B de swap en el home; `bench` 0.06 / 932.72 / 680.84 µs (A) y 0.03 / 879.88 / 860.62 µs (B).
+- **Campaña 2 nodos físicos (28 nov 2026):** revalidación completa tras corrección de Task. PC1 (192.168.18.218) y PC2 (192.168.18.232) comunicadas por LAN real. Todas las aplicaciones: Demo, Counter (100/2), File 1MB, Matrices (128), Bench, Evict (64p/32f), Chat, **Task (10s y 30s)** → todas APROBADAS (exit 0, 0 errores, sin timeout de barrera).
 - **Latencias:** lectura local ~0.06 µs, remota 130–280 µs, escritura remota 120–230 µs en loopback; 680–933 µs en el laboratorio.
 - **Throughput derivado:** 15–31 MB/s lectura remota, 18–34 MB/s escritura remota.
 
@@ -49,6 +50,8 @@ Los datos provienen de corridas ejecutadas y registradas (no son estimaciones):
 9. **`evict` de 4 nodos con 512 páginas:** no reproducible al 100 %; la configuración estable es 2 nodos con 64 páginas y 32 marcos.
 10. **`counter` con contención alta:** con 2000 iteraciones × 4 hilos se observaba pérdida de incrementos por la cesión de propiedad del home (escrituras del home en la ventana de cesión no se propagaban al nuevo dueño). Mitigación implementada: `app_counter` usa una página por nodo (ranuras separadas por página de 4 KB), eliminando la contención entre nodos. El caso de escrituras concurrentes del home durante la cesión sigue documentado como limitación del núcleo. Con `100×2` el resultado es determinista.
 11. **Panel web:** implementado, pendiente de verificación en un entorno con cliente HTTP (Alpine no incluye `curl`).
+12. **`task` (Extra 1) — Rendimiento bajo presión de memoria:** El working set de 1M elementos (~8 MB) supera la memoria DSM de 1 MB/nodo (256 marcos × 4 KB), causando thrashing masivo. La aplicación **completa y valida correctamente** (tolerancia numérica corregida, barrera final eliminada), pero el rendimiento degrada severamente (speedup ~0.01x, balance ~360-470x). Es una limitación del diseño: memoria DSM (1 MB) < working set de la aplicación (~8 MB).
+13. **Tolerancia a fallos de nodo:** no implementada (Extra 2 no realizado). Si un nodo cae, el sistema se bloquea hasta timeout de barrera (180s). No hay failover ni replicación.
 
 ## 19.4 Lecciones aprendidas
 

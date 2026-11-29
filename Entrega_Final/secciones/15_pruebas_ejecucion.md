@@ -40,6 +40,21 @@
 | S10 matrices 64 (4n) | OK (0 discrepancias x4, fallos 18 c/u, errores 0) | ~60 s | OK |
 | S11 counter 2000×4 (4n) | no ejecutado en esta corrida | - | pendiente |
 
+### 15.3.1 Revalidación de Task (Extra 1) — Campaña 2 nodos físicos (28 nov 2026)
+
+Tras la corrección de la tolerancia numérica y eliminación de la barrera final en `src/app_task.c`, se revalidó Task en la campaña de 2 nodos físicos (PC1: 192.168.18.218, PC2: 192.168.18.232):
+
+| Escenario | Nodos | Resultado | Observaciones |
+|---|---|---|---|
+| Task 10s | 2 (físicos) | ✅ APROBADA | `diff=9.95e-06 < tol=3.33e-02`, exit 0 ambos nodos, sin timeout barrera |
+| Task 30s | 2 (físicos) | ✅ APROBADA | Mismo resultado, exit 0 ambos nodos, sin timeout barrera |
+
+**Detalles de la corrección** (ver `Entrega_Final/docs/testing/physical-2nodes/CORRECCION_TASK_VALIDACION.md`):
+- **Tolerancia numérica**: combinada absoluta + relativa (`1e-6 + 1e-9 * max(|parallel|,|sequential|)`) + validación `isfinite()`.
+- **Barrera final**: eliminada (era redundante y causaba deadlock bajo presión de memoria).
+- **Regresión completa**: Demo, Counter, Matrices, File, Bench, Evict, Chat → todas APROBADAS.
+- **Limitación**: Thrashing por working set (~8 MB) > memoria DSM (1 MB) persiste; speedup ~0.01x, balance ~360-470x. La aplicación completa y valida correctamente.
+
 ## 15.4 Problemas encontrados y resueltos
 
 - **Arranque desfasado:** si los nodos arrancan con varios segundos de diferencia, el heartbeat reporta errores/reintentos aunque ambos estén vivos. Mitigación: arrancar A, esperar `listo`, luego B.

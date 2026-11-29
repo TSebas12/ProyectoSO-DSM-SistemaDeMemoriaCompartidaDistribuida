@@ -847,6 +847,41 @@ Aplicación de texto libre interactivo: los mensajes escritos en un nodo se prop
 
 Ejecución distribuida de una tarea: el coordinador (nodo 0) prepara un arreglo compartido de N valores; cada nodo procesa su porción en paralelo (suma de cuadrados) y publica su resultado parcial en DSM; el coordinador recolecta, verifica contra una referencia secuencial y reporta speedup y balance de carga. Parámetro `--size N` (cantidad de elementos; por defecto 1 000 000).
 
+### 14.7.1 Tolerancia numérica
+
+La verificación del resultado paralelo contra la referencia secuencial utiliza una tolerancia combinada absoluta y relativa:
+
+```c
+double diff = fabs(parallel - sequential);
+double tol = 1e-6 + 1e-9 * fmax(fabs(parallel), fabs(sequential));
+if (diff > tol || !isfinite(parallel) || !isfinite(sequential)) {
+    ok = 0;
+}
+```
+
+- **Tolerancia absoluta base**: `1e-6` (ruido mínimo).
+- **Tolerancia relativa**: `1e-9` (1 parte en mil millones) sobre el mayor de los dos resultados.
+- Para sumas de ~33 millones, la tolerancia efectiva es ~`0.033`, cubriendo holgadamente el error de redondeo IEEE 754 esperado (~`1e-5`) por acumulación en diferente orden (secuencial vs paralelo).
+- La validación `isfinite()` previene aceptación accidental de NaN o infinitos.
+
+### 14.7.2 Sincronización
+
+Se utilizan tres barreras centralizadas:
+
+1. **Barrera de preparación** (línea 87): sincroniza la inicialización del array compartido.
+2. **Barrera de cómputo** (línea 123): sincroniza la publicación de resultados parciales en DSM.
+3. **Barrera final**: **eliminada** tras análisis. La barrera 2 ya garantiza que todos los parciales están publicados; la verificación secuencial solo lee memoria compartida (solo lectura). La barrera final causaba deadlock bajo presión de memoria (PC2 esperaba 180s mientras PC1 saturaba el thread pool con page faults durante la verificación secuencial). Otras apps (Counter, Matrices, File, Evict, Bench, Chat) no tienen barrera final tras verificación.
+
+### 14.7.3 Resultados validados
+
+- **Task 10s** (2 nodos físicos): `diff=9.95e-06 < tol=3.33e-02` → OK. Exit code 0 en ambos nodos. Sin timeout de barrera.
+- **Task 30s** (2 nodos físicos): mismo resultado, exit code 0 en ambos nodos.
+- **Regresión completa**: Demo, Counter, Matrices, File, Bench, Evict, Chat → todas APROBADAS.
+
+### 14.7.4 Limitación de rendimiento conocida
+
+El conjunto de trabajo de Task con 1M elementos (~8 MB) supera la memoria DSM configurada de 1 MB por nodo (256 marcos × 4 KB). Esto provoca thrashing (page faults masivos y evicciones) que degrada el rendimiento (speedup ~0.01x, balance ~360-470x). La corrección permite que la aplicación **complete correctamente y valide su resultado**, pero el rendimiento bajo presión de memoria sigue siendo una **limitación conocida del diseño** (memoria DSM configurada insuficiente para el working set de la aplicación).
+
 ## 14.8 Stress (`stress`)
 
 Combina `matrices 192` y `counter 100×2` para probar el sistema bajo carga combinada.
@@ -905,6 +940,21 @@ Combina `matrices 192` y `counter 100×2` para probar el sistema bajo carga comb
 | S9 stress | no ejecutado en esta corrida | - | pendiente |
 | S10 matrices 64 (4n) | OK (0 discrepancias x4, fallos 18 c/u, errores 0) | ~60 s | OK |
 | S11 counter 2000×4 (4n) | no ejecutado en esta corrida | - | pendiente |
+
+### 15.3.1 Revalidación de Task (Extra 1) — Campaña 2 nodos físicos (28 nov 2026)
+
+Tras la corrección de la tolerancia numérica y eliminación de la barrera final en `src/app_task.c`, se revalidó Task en la campaña de 2 nodos físicos (PC1: 192.168.18.218, PC2: 192.168.18.232):
+
+| Escenario | Nodos | Resultado | Observaciones |
+|---|---|---|---|
+| Task 10s | 2 (físicos) | ✅ APROBADA | `diff=9.95e-06 < tol=3.33e-02`, exit 0 ambos nodos, sin timeout barrera |
+| Task 30s | 2 (físicos) | ✅ APROBADA | Mismo resultado, exit 0 ambos nodos, sin timeout barrera |
+
+**Detalles de la corrección** (ver `Entrega_Final/docs/testing/physical-2nodes/CORRECCION_TASK_VALIDACION.md`):
+- **Tolerancia numérica**: combinada absoluta + relativa (`1e-6 + 1e-9 * max(|parallel|,|sequential|)`) + validación `isfinite()`.
+- **Barrera final**: eliminada (era redundante y causaba deadlock bajo presión de memoria).
+- **Regresión completa**: Demo, Counter, Matrices, File, Bench, Evict, Chat → todas APROBADAS.
+- **Limitación**: Thrashing por working set (~8 MB) > memoria DSM (1 MB) persiste; speedup ~0.01x, balance ~360-470x. La aplicación completa y valida correctamente.
 
 ## 15.4 Problemas encontrados y resueltos
 
@@ -1017,9 +1067,20 @@ Estrategia:
 
 **Riesgos:** complejidad adicional, necesidad de un planificador, sincronización de tareas, manejo de fallos de trabajadores.
 
-**Estado:** IMPLEMENTADO. Se agrego la aplicacion `task` (Extra 1) que ejecuta una tarea distribuida: el coordinador (nodo 0) prepara un arreglo compartido, cada nodo procesa su porcion en paralelo y publica su resultado parcial en DSM; el coordinador recolecta, verifica contra una referencia secuencial y reporta speedup y balance de carga. Se ejecuta con `--app task --size N`. Metricas impresas: speedup, balance, tiempo secuencial vs paralelo.
+**Estado:** **IMPLEMENTADO Y VALIDADO** (28 nov 2026). Se implementó la aplicación `task` (Extra 1) que ejecuta una tarea distribuida: el coordinador (nodo 0) prepara un arreglo compartido, cada nodo procesa su porción en paralelo y publica su resultado parcial en DSM; el coordinador recolecta, verifica contra una referencia secuencial y reporta speedup y balance de carga. Se ejecuta con `--app task --size N`. Métricas impresas: speedup, balance, tiempo secuencial vs paralelo.
 
-**Estado previo (diseño):** implementacion opcional, time-boxed, sujeta al gate del miercoles 25 de noviembre.ón opcional, time-boxed, sujeta al gate del miércoles 25 de noviembre. Si no se completa, se documenta el diseño y el motivo.
+**Correcciones aplicadas (28 nov 2026):**
+- **Tolerancia numérica**: se reemplazó la tolerancia absoluta fija `1e-6` por una tolerancia combinada absoluta + relativa: `tol = 1e-6 + 1e-9 * max(|parallel|, |sequential|)`, con validación `isfinite()`. Para sumas ~33M, `tol ≈ 0.033`, cubriendo el error de redondeo IEEE 754 (~1e-5).
+- **Barrera final**: eliminada tras análisis. La barrera 2 ya garantiza la publicación de parciales; la barrera final causaba deadlock bajo presión de memoria (PC2 esperaba 180s mientras PC1 saturaba thread pool con page faults en la verificación secuencial). Otras apps no tienen barrera final tras verificación.
+
+**Validación en 2 nodos físicos (28 nov 2026, PC1: 192.168.18.218, PC2: 192.168.18.232):**
+- Task 10s: `diff=9.95e-06 < tol=3.33e-02` → OK, exit 0 ambos nodos, sin timeout.
+- Task 30s: mismo resultado, exit 0 ambos nodos.
+- Regresión completa: Demo, Counter, Matrices, File, Bench, Evict, Chat → todas APROBADAS.
+
+**Limitación de rendimiento conocida:** El working set de Task con 1M elementos (~8 MB) supera la memoria DSM de 1 MB/nodo, causando thrashing (speedup ~0.01x, balance ~360-470x). La aplicación **completa y valida correctamente**, pero el rendimiento bajo presión de memoria es una limitación del diseño (memoria DSM < working set).
+
+**Estado previo (diseño):** implementación opcional, time-boxed, sujeta al gate del miércoles 25 de noviembre. Si no se completa, se documenta el diseño y el motivo.
 
 ## 17.3 Extra 2 — Tolerancia a fallos y redundancia (10 %)
 
@@ -1183,6 +1244,7 @@ Los datos provienen de corridas ejecutadas y registradas (no son estimaciones):
 
 - **E3 — 4 procesos en WSL2 (loopback):** `demo`, `matrices 64/192`, `file 1 MB`, `counter 100×2`, `bench 64 páginas`, `evict 64p/32f`; todos con 0 errores y 0 timeouts (salvo los casos documentados en §11 del E3).
 - **E3 — 2 PCs del laboratorio (19 nov 2026):** las seis aplicaciones ejecutadas sobre A y B con `nodes_2.conf`; `matrices` verifica `OK (0 discrepancias)`; `file` checksum `0xc2dc9dc5`; `counter` suma 400; `evict` 100/46 expulsiones y 409 600 B de swap en el home; `bench` 0.06 / 932.72 / 680.84 µs (A) y 0.03 / 879.88 / 860.62 µs (B).
+- **Campaña 2 nodos físicos (28 nov 2026):** revalidación completa tras corrección de Task. PC1 (192.168.18.218) y PC2 (192.168.18.232) comunicadas por LAN real. Todas las aplicaciones: Demo, Counter (100/2), File 1MB, Matrices (128), Bench, Evict (64p/32f), Chat, **Task (10s y 30s)** → todas APROBADAS (exit 0, 0 errores, sin timeout de barrera).
 - **Latencias:** lectura local ~0.06 µs, remota 130–280 µs, escritura remota 120–230 µs en loopback; 680–933 µs en el laboratorio.
 - **Throughput derivado:** 15–31 MB/s lectura remota, 18–34 MB/s escritura remota.
 
@@ -1199,6 +1261,8 @@ Los datos provienen de corridas ejecutadas y registradas (no son estimaciones):
 9. **`evict` de 4 nodos con 512 páginas:** no reproducible al 100 %; la configuración estable es 2 nodos con 64 páginas y 32 marcos.
 10. **`counter` con contención alta:** con 2000 iteraciones × 4 hilos se observaba pérdida de incrementos por la cesión de propiedad del home (escrituras del home en la ventana de cesión no se propagaban al nuevo dueño). Mitigación implementada: `app_counter` usa una página por nodo (ranuras separadas por página de 4 KB), eliminando la contención entre nodos. El caso de escrituras concurrentes del home durante la cesión sigue documentado como limitación del núcleo. Con `100×2` el resultado es determinista.
 11. **Panel web:** implementado, pendiente de verificación en un entorno con cliente HTTP (Alpine no incluye `curl`).
+12. **`task` (Extra 1) — Rendimiento bajo presión de memoria:** El working set de 1M elementos (~8 MB) supera la memoria DSM de 1 MB/nodo (256 marcos × 4 KB), causando thrashing masivo. La aplicación **completa y valida correctamente** (tolerancia numérica corregida, barrera final eliminada), pero el rendimiento degrada severamente (speedup ~0.01x, balance ~360-470x). Es una limitación del diseño: memoria DSM (1 MB) < working set de la aplicación (~8 MB).
+13. **Tolerancia a fallos de nodo:** no implementada (Extra 2 no realizado). Si un nodo cae, el sistema se bloquea hasta timeout de barrera (180s). No hay failover ni replicación.
 
 ## 19.4 Lecciones aprendidas
 
